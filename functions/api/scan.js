@@ -24,6 +24,27 @@ Rules:
 - Include set numbers, rarity symbols, and any distinguishing info you can read
 - Return raw JSON only, no markdown fences, no explanation`;
 
+const TOKEN_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
+
+async function verifyToken(token, secret) {
+  if (!token || !secret) return false;
+  let decoded;
+  try { decoded = atob(token); } catch (_) { return false; }
+  const dot = decoded.lastIndexOf('.');
+  if (dot < 0) return false;
+  const payload = decoded.slice(0, dot), sig = decoded.slice(dot + 1);
+  const m = /^pokescan:(\d+)$/.exec(payload);
+  if (!m || Date.now() - Number(m[1]) > TOKEN_MAX_AGE_MS) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(payload));
+  const hex = Array.from(new Uint8Array(mac)).map(b => b.toString(16).padStart(2, '0')).join('');
+  if (hex.length !== sig.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ sig.charCodeAt(i);
+  return diff === 0;
+}
+
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
@@ -31,7 +52,9 @@ export async function onRequestOptions() {
 export async function onRequestPost(context) {
   try {
     const authHeader = context.request.headers.get('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ') || !authHeader.slice(7).trim()) {
+    // DoorsLockdown20261214: verify the HMAC token minted by /api/auth (any non-empty
+    // Bearer used to pass, letting anyone spend the Gemini key). Fails closed.
+    if (!authHeader || !authHeader.startsWith('Bearer ') || !(await verifyToken(authHeader.slice(7).trim(), context.env.TOKEN_SECRET))) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 401,
         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },

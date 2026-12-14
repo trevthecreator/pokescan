@@ -12,9 +12,9 @@ export async function onRequestPost(context) {
   try {
     const { password } = await context.request.json();
     const appPassword = context.env.APP_PASSWORD;
-    const tokenSecret = context.env.TOKEN_SECRET || 'default-secret';
+    const tokenSecret = context.env.TOKEN_SECRET; // DoorsLockdown20261214: no 'default-secret' fallback
 
-    if (!password || password !== appPassword) {
+    if (!tokenSecret || !appPassword || !password || password !== appPassword) {
       return new Response(JSON.stringify({ error: 'Invalid password' }), {
         status: 401,
         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
